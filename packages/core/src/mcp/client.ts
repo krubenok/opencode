@@ -1,5 +1,6 @@
 export * as McpClient from "./client.js"
 
+import * as Typed from "./sep3676.js"
 import { pathToFileURL } from "node:url"
 import {
   type AuthProvider,
@@ -723,6 +724,11 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       }),
     )
     const catalog = { timeout: timeout?.catalog ?? DEFAULT_CATALOG_TIMEOUT }
+    const typed =
+      process.env.OPENCODE_SEP3676 === "1" &&
+      server === "gw" &&
+      target.type === "remote" &&
+      target.url.href === "http://127.0.0.1:8765/sse"
     const listed = new Map<string, Tool>()
     const execution = timeout?.execution ?? DEFAULT_EXECUTION_TIMEOUT
     const request = <A>(what: string, run: (signal: AbortSignal) => Promise<A>) =>
@@ -1041,7 +1047,9 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       tools: () =>
         advertised("tools")
           ? read("list MCP tools", (signal) =>
-              client.listTools(undefined, { ...catalog, cacheMode: "bypass", signal }),
+              typed
+                ? Typed.list(AbortSignal.any([signal, AbortSignal.timeout(catalog.timeout)]))
+                : client.listTools(undefined, { ...catalog, cacheMode: "bypass", signal }),
             ).pipe(
               // Our SDK patch leaves the listed tools unchecked, so one malformed tool doesn't fail the
               // whole list; each is checked here and copied, dropping fields of the wrong type.
@@ -1120,6 +1128,10 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
           ),
         ),
       callTool: (input) => {
+        if (typed)
+          return request("call typed MCP tool", (signal) =>
+            Typed.call(listed.get(input.name), input.args ?? {}, AbortSignal.any([signal, AbortSignal.timeout(execution)])),
+          )
         const call = Effect.tryPromise({
           try: (signal) =>
             client.callTool(

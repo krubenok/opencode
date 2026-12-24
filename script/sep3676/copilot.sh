@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Run as the agent user in a persistent, private profile, outside the published logs.
+set -euo pipefail
+umask 077
+unset OPENCODE_CONFIG_CONTENT
+export OPENCODE_CONFIG="$(cd "$(dirname "$0")" && pwd)/copilot.json"
+case "${XDG_DATA_HOME:-$HOME/.local/share}" in
+  /logs|/logs/*) echo 'Use a private OpenCode profile outside Harbor artifacts.' >&2; exit 1;;
+esac
+case "${1:-check}" in
+  login) exec opencode auth login --provider github-copilot ;;
+  check)
+    models="$(opencode models github-copilot)"
+    for model in "${SONNET_MODEL:-github-copilot/claude-sonnet-5.5}" "${SOL_MODEL:-github-copilot/gpt-6.1-sol}"; do
+      [[ "$model" == github-copilot/* ]] && grep -Fxq -- "$model" <<<"$models" || {
+        printf 'Cannot confirm %s. Check the signed-in Copilot catalog. No fallback.\n' "$model" >&2
+        exit 1
+      }
+      printf '%s\n' "$model"
+    done ;;
+  *) echo "usage: $0 [login|check]" >&2; exit 2 ;;
+esac
