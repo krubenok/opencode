@@ -36,6 +36,15 @@ assert((await call(tools.find(t => t.name === "memory-open_nodes"), {}, signal))
 await run("excel-write_data_to_excel", { filepath, sheet_name, start_cell: "A1", data: [[names[0]]] })
 const updated = await run("excel-read_data_from_excel", { filepath, sheet_name, end_cell: "A1" })
 assert.equal(updated.cells[0].value, names[0])
+// JSON-looking file contents must remain a string when reused as a cell value.
+const path = filepath.slice(0, filepath.lastIndexOf("/")) + "/literal.json"
+const literal = '{"id": 9007199254740993, "labels": []}'
+await run("filesystem-write_file", { path, content: literal })
+const source = await run("filesystem-read_file", { path })
+assert.equal(source, literal)
+await run("excel-write_data_to_excel", { filepath, sheet_name, start_cell: "B1", data: [[source]] })
+const copy = await run("excel-read_data_from_excel", { filepath, sheet_name, start_cell: "B1", end_cell: "B1" })
+assert.equal(copy.cells[0].value, literal)
 const endpoint = "http://127.0.0.1:8765/sep-3676"
 const revision = "draft-sep-3676"
 for (const version of [revision, "2026-07-28"]) {
