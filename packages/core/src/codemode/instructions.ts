@@ -13,6 +13,11 @@ export function render(catalog: CodeModeCatalog.Catalog) {
   const text = (blocks: ReadonlyArray<CodeModeCatalog.Block>) => blocks.map((block) => block.text).join("\n")
   return [
     catalog.header,
+    ...(process.env.OPENCODE_SEP3676 === "1" && process.env.OPENCODE_SEP3676_GUIDANCE === "1"
+      ? [
+          "Typed MCP tools return native values. Filter, project or aggregate large results inside execute. Return only the fields or small sample needed for your next step. Search for specific tools instead of returning entire catalogs.",
+        ]
+      : []),
     ...section("## Tools\n", text(catalog.blocks.filter(standalone))),
     ...section(
       "## Namespaces\n\nA namespace is not a tool. Call `search({ namespace })` to find its tools.",

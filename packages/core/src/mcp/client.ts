@@ -728,7 +728,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       process.env.OPENCODE_SEP3676 === "1" &&
       server === "gw" &&
       target.type === "remote" &&
-      target.url.href === "http://127.0.0.1:8765/sse"
+      target.url.href === `${Typed.origin}/sse`
     const listed = new Map<string, Tool>()
     const execution = timeout?.execution ?? DEFAULT_EXECUTION_TIMEOUT
     const request = <A>(what: string, run: (signal: AbortSignal) => Promise<A>) =>

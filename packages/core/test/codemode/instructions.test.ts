@@ -1,4 +1,4 @@
-import { describe, expect } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import { CodeModeCatalog } from "@opencode/core/codemode/catalog"
 import { CodeModeAgents } from "@opencode/core/codemode/agents"
 import { CodeModeInstructions } from "@opencode/core/codemode/instructions"
@@ -35,6 +35,29 @@ const orders: CodeModeCatalog.Namespace = {
 }
 
 describe("CodeModeInstructions", () => {
+  test("keeps typed result guidance opt-in and out of legacy catalogs", () => {
+    const catalog = CodeModeCatalog.build({ tools: [echo] })
+    const flags = ["OPENCODE_SEP3676", "OPENCODE_SEP3676_GUIDANCE"]
+    const saved = flags.map((key) => process.env[key])
+    try {
+      for (const typed of ["0", "1"]) {
+        for (const guidance of ["0", "1"]) {
+          process.env.OPENCODE_SEP3676 = typed
+          process.env.OPENCODE_SEP3676_GUIDANCE = guidance
+          expect(CodeModeInstructions.render(catalog).includes("Typed MCP tools")).toBe(
+            typed === "1" && guidance === "1",
+          )
+        }
+      }
+    } finally {
+      flags.forEach((key, index) => {
+        const value = saved[index]
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      })
+    }
+  })
+
   it.effect("instructs the model not to call execute while the catalog is empty", () =>
     Effect.gen(function* () {
       const initialized = yield* readInitial(CodeModeInstructions.make({ tools: [] }))

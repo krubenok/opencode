@@ -11,7 +11,7 @@ case "${1:-check}" in
   login) exec "$(dirname "$0")/cli" auth login github-copilot --method device --answer deploymentType=github.com ;;
   check)
     models="$("$(dirname "$0")/cli" models)"
-    for model in "${SONNET_MODEL:-github-copilot/claude-sonnet-5.5}" "${SOL_MODEL:-github-copilot/gpt-6.1-sol}"; do
+    for model in "${HAIKU_MODEL:-github-copilot/claude-haiku-5.5}" "${TERRA_MODEL:-github-copilot/gpt-6.1-terra}"; do
       [[ "$model" == github-copilot/* ]] && grep -Fxq -- "$model" <<<"$models" || {
         printf 'Cannot confirm %s. Check the signed-in Copilot catalog. No fallback.\n' "$model" >&2
         exit 1

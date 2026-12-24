@@ -2,7 +2,9 @@ import type { CallToolResult, Tool } from "./client.js"
 import contract from "./sep3676-contract.cjs"
 
 const revision = "draft-sep-3676"
-const endpoint = "http://127.0.0.1:8765/sep-3676"
+const port = Number(process.env.OPENCODE_SEP3676_PORT ?? 8765)
+export const origin = `http://127.0.0.1:${port}`
+const endpoint = `${origin}/sep-3676`
 
 // Only the isolated benchmark gateway uses this experimental wire profile.
 async function rpc(method: string, params: Record<string, unknown>, signal: AbortSignal) {
