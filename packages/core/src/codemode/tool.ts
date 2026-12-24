@@ -1,5 +1,6 @@
 export * as CodeModeTool from "./tool.js"
 
+import { typedRows } from "./typed-rows.js"
 import { isDeepStrictEqual } from "node:util"
 import { ToolFailure, type ToolDefinition } from "@opencode/ai/effect"
 import { CodeMode, Namespace, Tool } from "@opencode/codemode"
@@ -756,7 +757,10 @@ export const create = (options: {
       // cancel itself, so only the execute call's context is passed on.
       const phases =
         options.durable === undefined ? undefined : nestedPhases(options.durable, { ...context, codemode: true })
+      const rows =
+        process.env.OPENCODE_SEP3676_ROWS === "1" && process.env.OPENCODE_SEP3676 === "1" ? typedRows() : undefined
       const collect = (index: number, executed: Result) => {
+        rows?.collect(executed.output)
         const outputFileParts = outputFiles(resultContent(executed))
         return outputFileParts.length > 0
           ? Ref.update(files, (items) => [...items, { index, files: outputFileParts }])
@@ -898,7 +902,7 @@ export const create = (options: {
           .toSorted((left, right) => left.index - right.index)
           .flatMap((item) => item.files)
         const value: typeof ExecuteOutput.Type = {
-          output: formatResult(executed, toolCalls),
+          output: formatResult(executed, toolCalls, rows),
           // A call's metadata is for the app, which reads it from the execute call's metadata.
           toolCalls: toolCalls.map(({ metadata: _, ...call }) => call),
           files: collected,
@@ -1533,9 +1537,9 @@ function capInput(input: Record<string, typeof Schema.Json.Type>, shown: { chars
   return Object.fromEntries(Object.entries(input).map(([key, value]) => [key, cap(value)]))
 }
 
-function formatResult(result: CodeMode.Result, calls: ReadonlyArray<ExecuteCall>) {
+function formatResult(result: CodeMode.Result, calls: ReadonlyArray<ExecuteCall>, rows?: ReturnType<typeof typedRows>) {
   const output = result.ok
-    ? formatValue(result.value)
+    ? rows?.render(result.value) ?? formatValue(result.value)
     : [
         result.error.message,
         ...(result.error.suggestions ?? []).filter((hint) => !result.error.message.includes(hint)),

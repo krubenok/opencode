@@ -1,3 +1,4 @@
+import { rememberResult } from "../codemode/typed-rows.ts"
 import type { CallToolResult, Tool } from "./client.js"
 import contract from "./sep3676-contract.cjs"
 
@@ -5,6 +6,9 @@ const revision = "draft-sep-3676"
 const port = Number(process.env.OPENCODE_SEP3676_PORT ?? 8765)
 export const origin = `http://127.0.0.1:${port}`
 const endpoint = `${origin}/sep-3676`
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
 
 // Only the isolated benchmark gateway uses this experimental wire profile.
 async function rpc(method: string, params: Record<string, unknown>, signal: AbortSignal) {
@@ -23,16 +27,18 @@ async function rpc(method: string, params: Record<string, unknown>, signal: Abor
   })
   if (!res.ok) throw new Error("Toolathlon HTTP error " + res.status)
   const body = await res.json()
-  if (body.id !== id || body.jsonrpc !== "2.0" || body.error || body.result?.resultType !== "complete")
-    throw new Error("Toolathlon protocol error " + (body.error?.code ?? "invalid response"))
+  if (!isObject(body) || body.id !== id || body.jsonrpc !== "2.0") throw new Error("Invalid Toolathlon response")
+  if (body.error || !isObject(body.result) || body.result.resultType !== "complete")
+    throw new Error("Toolathlon protocol error " + (isObject(body.error) ? body.error.code : "invalid response"))
   return body.result
 }
 
 export async function list(signal: AbortSignal): Promise<{ tools: Tool[] }> {
   const server = await rpc("server/discover", {}, signal)
-  if (!server.supportedVersions.includes(revision)) throw new Error("Missing experimental revision")
+  if (!Array.isArray(server.supportedVersions) || !server.supportedVersions.includes(revision))
+    throw new Error("Missing experimental revision")
   const listing = await rpc("tools/list", {}, signal)
-  if (listing.nextCursor) throw new Error("Expected the single-page sales-accounting catalog")
+  if (listing.nextCursor || !Array.isArray(listing.tools)) throw new Error("Expected a single-page tool catalog")
   return { tools: listing.tools.map((t: unknown) => contract.discoveryTool.parse(t)) }
 }
 
@@ -40,7 +46,8 @@ export async function call(tool: Tool | undefined, args: unknown, signal: AbortS
   if (!tool?.outputSchema) throw new Error("Missing advertised result schema")
   const wire = await rpc("tools/call", { name: tool.name, arguments: args }, signal)
   try {
-    const { result } = contract.readResult(tool.outputSchema, wire)
+    const { result, resultSchema } = contract.readResult(tool.outputSchema, wire)
+    rememberResult(result, resultSchema)
     const text = typeof result === "string" ? result : JSON.stringify(result)
     return { isError: false, structured: result, content: [{ type: "text", text }], blocks: [] }
   } catch (error) {

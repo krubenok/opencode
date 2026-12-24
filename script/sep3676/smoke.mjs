@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { list, call } from "../../packages/core/src/mcp/sep3676.ts"
+import { typedRows } from "../../packages/core/src/codemode/typed-rows.ts"
 const signal = AbortSignal.timeout(30000)
 const { tools } = await list(signal)
 const run = async (name, args = {}) => {
@@ -15,6 +16,20 @@ const [filepath, sheet_name] = process.argv.slice(2)
 assert((await run("filesystem-list_directory", { path: filepath.slice(0, filepath.lastIndexOf("/")) })).includes("Account_Book.xlsx"))
 const sheet = await run("excel-read_data_from_excel", { filepath, sheet_name, end_cell: "B2" })
 assert.equal(sheet.cells.length, 4)
+if (process.env.OPENCODE_SEP3676_ROWS === "1") {
+  const full = await run("excel-read_data_from_excel", { filepath, sheet_name, end_cell: "H121" })
+  const before = JSON.stringify(full)
+  const display = typedRows()
+  display.collect(full)
+  const after = display.render(structuredClone(full))
+  assert(after && after.length < before.length)
+  const shown = JSON.parse(after.split("\n")[1])
+  const {columns, rows} = shown.cells
+  shown.cells = rows.map(row => Object.fromEntries(columns.map((key,i) => [key,row[i]])))
+  assert.deepEqual(shown, full)
+  assert.equal(JSON.stringify(full), before)
+  console.log({records: rows.length, originalChars: before.length, displayChars: after.length})
+}
 assert((await call(tools.find(t => t.name === "memory-open_nodes"), {}, signal)).isError)
 // The workbook is a disposable copy. Prove a typed value can feed another server.
 await run("excel-write_data_to_excel", { filepath, sheet_name, start_cell: "A1", data: [[names[0]]] })
