@@ -24,8 +24,9 @@ if (process.env.OPENCODE_SEP3676_ROWS === "1") {
   const after = display.render(structuredClone(full))
   assert(after && after.length < before.length)
   const shown = JSON.parse(after.split("\n")[1])
-  const {columns, rows} = shown.cells
-  shown.cells = rows.map(row => Object.fromEntries(columns.map((key,i) => [key,row[i]])))
+  const {columns, rows, shared} = shown.cells
+  if (process.env.SEP3676_CONSTANTS === "1") assert.deepEqual(shared, {validation:{has_validation:false}})
+  shown.cells = rows.map(row => ({...shared, ...Object.fromEntries(columns.map((key,i) => [key,row[i]]))}))
   assert.deepEqual(shown, full)
   assert.equal(JSON.stringify(full), before)
   console.log({records: rows.length, originalChars: before.length, displayChars: after.length})

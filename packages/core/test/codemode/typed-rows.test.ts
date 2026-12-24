@@ -45,3 +45,29 @@ test("skips unregistered, dynamic, heterogeneous and small arrays", () => {
     expect(fixture(array).render(array)).toBeUndefined()
   }
 })
+
+test("shares only verified runtime constants and reconstructs every row", () => {
+  const records = values()
+  const fields = {
+    active: { const: false },
+    extra: { const: null },
+    nested: { const: { index: 0 } },
+    label: { type: "string" },
+  }
+  const shape = {
+    type: "object",
+    properties: { records: { type: "array", items: { type: "object", properties: fields } } },
+  }
+  const text = fixture(records, shape).render(structuredClone(records))!
+  const table = JSON.parse(text.split("\n")[1]!)
+  expect(table.shared).toEqual({ active: false, extra: null })
+  expect(table.columns).toEqual(["index", "label", "nested"])
+  expect(
+    table.rows.map((row: unknown[]) => ({
+      ...table.shared,
+      ...Object.fromEntries(table.columns.map((key: string, i: number) => [key, row[i]])),
+    })),
+  ).toEqual(records)
+  expect(fixture(records).render(records)).not.toContain("Add shared fields")
+  expect(fixture(records, shape).render(records.map((record) => ({ ...record, active: true })))).toBeUndefined()
+})

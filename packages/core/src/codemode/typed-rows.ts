@@ -11,7 +11,7 @@ export function rememberResult(value: unknown, schema: unknown) {
 
 // Scoped to one execute. The sandbox copies values, so compare whole arrays at the display boundary.
 export function typedRows() {
-  const candidates: unknown[][] = []
+  const candidates: { rows: unknown[]; properties: unknown }[] = []
   function visit(value: unknown, schema: unknown) {
     if (!record(schema) || candidates.length >= 32) return
     if (schema.type === "object" && record(schema.properties) && record(value)) {
@@ -27,7 +27,7 @@ export function typedRows() {
       value.length >= 3 &&
       value.every(record)
     )
-      candidates.push(value)
+      candidates.push({ rows: value, properties: schema.items.properties })
   }
   return {
     collect(value: unknown) {
@@ -36,12 +36,11 @@ export function typedRows() {
     render(value: unknown) {
       if (!candidates.length) return undefined
       let changed = false
+      let shared = false
       const text = JSON.stringify(value, (_, item: unknown) => {
-        if (
-          !Array.isArray(item) ||
-          !candidates.some((rows) => rows.length === item.length && isDeepStrictEqual(rows, item))
-        )
-          return item
+        if (!Array.isArray(item)) return item
+        const match = candidates.find(({ rows }) => rows.length === item.length && isDeepStrictEqual(rows, item))
+        if (!match) return item
         const columns = Object.keys(item[0])
         if (
           !columns.length ||
@@ -50,13 +49,35 @@ export function typedRows() {
           )
         )
           return item
-        const table = { columns, rows: item.map((row) => columns.map((key) => row[key])) }
-        if (JSON.stringify(table).length + 100 >= JSON.stringify(item).length) return item
+        const tableFor = (keys: string[]) => ({ columns: keys, rows: item.map((row) => keys.map((key) => row[key])) })
+        const original = tableFor(columns)
+        const { properties } = match
+        const fixed = columns.filter((key) => {
+          if (!record(properties) || !Object.hasOwn(properties, key)) return false
+          const field = properties[key]
+          return (
+            record(field) &&
+            Object.hasOwn(field, "const") &&
+            item.every((row) => isDeepStrictEqual(row[key], field.const))
+          )
+        })
+        const compact =
+          fixed.length && fixed.length < columns.length
+            ? {
+                ...tableFor(columns.filter((key) => !fixed.includes(key))),
+                shared: Object.fromEntries(fixed.map((key) => [key, item[0][key]])),
+              }
+            : undefined
+        const table =
+          compact && JSON.stringify(compact).length + 60 < JSON.stringify(original).length ? compact : original
+        if (JSON.stringify(table).length + (table === original ? 100 : 150) >= JSON.stringify(item).length) return item
+        if (table !== original) shared = true
         changed = true
         return table
       })
       return changed
-        ? "Display only: {columns,rows} represents an array of records in column order.\n" + text
+        ? `Display only: {columns,rows} represents an array of records in column order.${shared ? " Add shared fields to each record." : ""}\n` +
+            text
         : undefined
     },
   }
