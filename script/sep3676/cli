@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")/../../packages/cli"
+export OPENCODE_CONFIG_PROJECT_DISABLE=1 OPENCODE_DISABLE_MODELS_FETCH=1
+exec bun src/index.ts --standalone "$@"

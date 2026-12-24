@@ -1,5 +1,6 @@
+import { waitForPlugins } from "../../../services/plugin-startup"
 import { EOL } from "node:os"
-import { Effect } from "effect"
+import { Effect, Schedule } from "effect"
 import { OpenCode, type McpServer } from "@opencode/client"
 import { Commands } from "../../commands"
 import { Runtime } from "../../../framework/runtime"
@@ -11,7 +12,18 @@ export default Runtime.handler(
   Effect.fn("cli.mcp.list")(function* () {
     const { endpoint } = yield* ServerConnection.resolve()
     const client = OpenCode.make({ baseUrl: endpoint.url, headers: Service.headers(endpoint) })
-    const response = yield* Effect.promise(() => client.mcp.list({ location: { directory: process.cwd() } }))
+    const read = Effect.promise(() => client.mcp.list({ location: { directory: process.cwd() } }))
+    const response = yield* process.env.OPENCODE_TOOLATHLON === "1"
+      ? Effect.gen(function* () {
+          yield* waitForPlugins(client, process.cwd())
+          return yield* read.pipe(
+            Effect.repeat({
+              until: (res) => res.data.some((server) => server.name === "gw" && server.status.status === "connected"),
+              schedule: Schedule.spaced("100 millis").pipe(Schedule.upTo({ duration: "10 seconds" })),
+            }),
+          )
+        })
+      : read
     const servers = response.data.toSorted((a, b) => a.name.localeCompare(b.name))
     if (servers.length === 0) {
       process.stdout.write("No MCP servers configured" + EOL)
