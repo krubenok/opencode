@@ -7,6 +7,11 @@ const port = Number(process.env.OPENCODE_SEP3676_PORT ?? 8765)
 export const origin = `http://127.0.0.1:${port}`
 const endpoint = `${origin}/sep-3676`
 
+function limit(name: string) {
+  const raw = process.env["OPENCODE_SEP3676_MAX_" + name]
+  return raw === undefined ? undefined : Number(raw)
+}
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
@@ -26,7 +31,7 @@ async function rpc(method: string, params: Record<string, unknown>, signal: Abor
     }),
   })
   if (!res.ok) throw new Error("Toolathlon HTTP error " + res.status)
-  const body = await res.json()
+  const body = await contract.readJsonResponse(res, limit("RESPONSE_BYTES"))
   if (!isObject(body) || body.id !== id || body.jsonrpc !== "2.0") throw new Error("Invalid Toolathlon response")
   if (body.error || !isObject(body.result) || body.result.resultType !== "complete")
     throw new Error("Toolathlon protocol error " + (isObject(body.error) ? body.error.code : "invalid response"))
@@ -46,7 +51,13 @@ export async function call(tool: Tool | undefined, args: unknown, signal: AbortS
   if (!tool?.outputSchema) throw new Error("Missing advertised result schema")
   const wire = await rpc("tools/call", { name: tool.name, arguments: args }, signal)
   try {
-    const { result, resultSchema } = contract.readResult(tool.outputSchema, wire)
+    const { result, resultSchema } = contract.readResult(tool.outputSchema, wire, {
+      maxDepth: limit("DEPTH"),
+      maxSchemaNodes: limit("SCHEMA_NODES"),
+      maxSchemaChars: limit("SCHEMA_CHARS"),
+      maxResultNodes: limit("RESULT_NODES"),
+      maxResultChars: limit("RESULT_CHARS"),
+    })
     rememberResult(result, resultSchema)
     const text = typeof result === "string" ? result : JSON.stringify(result)
     return { isError: false, structured: result, content: [{ type: "text", text }], blocks: [] }
