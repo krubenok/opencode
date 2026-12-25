@@ -1,6 +1,6 @@
 export * as McpClient from "./client.js"
 
-import * as Typed from "./sep3676.js"
+import { Typed } from "./sep3676.js"
 import { pathToFileURL } from "node:url"
 import {
   type AuthProvider,
@@ -422,6 +422,13 @@ export interface ConnectOptions {
 export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
   const server = options.server
   const target = options.target
+  const benchmark =
+    process.env.OPENCODE_TOOLATHLON === "1" &&
+    server === "gw" &&
+    target.type === "remote" &&
+    target.url.href === `${Typed.origin}/sse`
+  const typed = benchmark && process.env.OPENCODE_SEP3676 === "1"
+  const driver = benchmark ? yield* Effect.promise(Typed.driver) : { Client, StreamableHTTPClientTransport }
   const elicitation = options.elicitation
   // The SDK takes list-changed handlers at construction, but consumers register after connect. On a
   // modern connection the SDK opens the subscriptions/listen stream behind these itself.
@@ -482,7 +489,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
     const context = yield* Effect.context()
     const runFork = Effect.runForkWith(context)
     const runPromise = Effect.runPromiseWith(context)
-    const client = new Client(options.clientInfo ?? { name: "opencode", version: "unknown" }, {
+    const client = new driver.Client(options.clientInfo ?? { name: "opencode", version: "unknown" }, {
       capabilities: {
         ...(elicitation ? { elicitation: { form: {}, url: {} } } : {}),
         // Legacy era only: roots are deprecated as of 2026-07-28 and modern servers cannot request them.
@@ -498,10 +505,10 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
             }
           : {}),
       },
-      versionNegotiation: negotiation(
-        protocol,
-        Math.min(yield* ProbeTimeout, timeout?.startup ?? DEFAULT_STARTUP_TIMEOUT),
-      ),
+      ...(typed && { experimentalTypedResults: Typed.validationLimits() }),
+      versionNegotiation: typed
+        ? { mode: { pin: Typed.revision } }
+        : negotiation(protocol, Math.min(yield* ProbeTimeout, timeout?.startup ?? DEFAULT_STARTUP_TIMEOUT)),
       listChanged: {
         tools: listChanged("tools"),
         prompts: listChanged("prompts"),
@@ -571,6 +578,11 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       try: (signal) => client.connect(transport, { timeout: startup, signal }),
       catch: (error) => error,
     }).pipe(Effect.onError(() => Effect.promise(() => transport.close()).pipe(Effect.ignore)))
+    const expected = typed ? Typed.revision : protocol === "legacy" ? "2025-11-25" : "2026-07-28"
+    if (benchmark && client.getNegotiatedProtocolVersion() !== expected) {
+      yield* Effect.promise(() => client.close())
+      return yield* Effect.fail(new Error("Unexpected benchmark protocol revision"))
+    }
     return client
   })
 
@@ -659,7 +671,8 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
     const fetch = yield* McpOAuth.loggedFetch({ server, directory: options.directory })
     const dialed = McpTarget.dialUrl(target.url, target.config.codemode)
     const open = Effect.fnUntraced(function* (url: URL, protocol: ConfigMCP.Protocol, startup?: number) {
-      session.transport = new StreamableHTTPClientTransport(url, {
+      session.transport = new driver.StreamableHTTPClientTransport(url, {
+        ...(benchmark && { maxResponseBytes: Typed.limit("RESPONSE_BYTES") }),
         requestInit: target.config.headers ? { headers: target.config.headers } : undefined,
         authProvider,
         fetch,
@@ -726,11 +739,6 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       }),
     )
     const catalog = { timeout: timeout?.catalog ?? DEFAULT_CATALOG_TIMEOUT }
-    const typed =
-      process.env.OPENCODE_SEP3676 === "1" &&
-      server === "gw" &&
-      target.type === "remote" &&
-      target.url.href === `${Typed.origin}/sse`
     const listed = new Map<string, Tool>()
     const execution = timeout?.execution ?? DEFAULT_EXECUTION_TIMEOUT
     const request = <A>(what: string, run: (signal: AbortSignal) => Promise<A>) =>
@@ -1049,9 +1057,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       tools: () =>
         advertised("tools")
           ? read<{ tools: readonly unknown[] }>("list MCP tools", (signal) =>
-              typed
-                ? Typed.list(AbortSignal.any([signal, AbortSignal.timeout(catalog.timeout)]))
-                : client.listTools(undefined, { ...catalog, cacheMode: "bypass", signal }),
+              client.listTools(undefined, { ...catalog, cacheMode: "bypass", signal }),
             ).pipe(
               // Our SDK patch leaves the listed tools unchecked, so one malformed tool doesn't fail the
               // whole list; each is checked here and copied, dropping fields of the wrong type.
@@ -1133,7 +1139,12 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       callTool: (input) => {
         if (typed)
           return request("call typed MCP tool", (signal) =>
-            Typed.call(listed.get(input.name), input.args ?? {}, AbortSignal.any([signal, AbortSignal.timeout(execution)])),
+            Typed.call(
+              client,
+              listed.get(input.name),
+              input.args ?? {},
+              AbortSignal.any([signal, AbortSignal.timeout(execution)]),
+            ),
           )
         const call = Effect.tryPromise({
           try: (signal) =>
@@ -1156,7 +1167,8 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
                 // answers a 204 with nothing), and failing the call would report a completed action as failed.
                 toolDefinition: {
                   ...(listed.get(input.name) ?? { name: input.name, inputSchema: { type: "object" } }),
-                  outputSchema: undefined,
+                  // Both benchmark arms validate against the same discovery catalog.
+                  outputSchema: benchmark ? listed.get(input.name)?.outputSchema : undefined,
                 } as CallToolRequestOptions["toolDefinition"],
               },
             ),

@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
+# Point only the evaluation path at the built SDK. Keep OpenCode dependencies intact.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-cd "${1:?path to the installed TypeScript SDK checkout}/packages/server"
-test "$(git rev-parse HEAD)" = 075254727501c52b6c31f8e5164483582fccb1ab
-# Bundle the prototype from its own workspace so its SDK dependencies are resolved there.
-../../node_modules/.pnpm/esbuild@0.27.4/node_modules/esbuild/bin/esbuild test/typed-results/contract.ts --bundle --platform=node --format=cjs \
-  --outfile="$root/packages/core/src/mcp/sep3676-contract.cjs"
+sdk="$(cd "${1:?path to TypeScript SDK checkout}" && pwd)"
+cd "$sdk"
+pnpm --filter @modelcontextprotocol/core --filter @modelcontextprotocol/client --filter @modelcontextprotocol/server build
+mkdir -p "$root/node_modules/@sep3676"
+for name in client server; do
+  path="$root/node_modules/@sep3676/$name"
+  test -f "$sdk/packages/$name/dist/index.mjs"
+  if [[ -L "$path" && "$(readlink -f "$path")" == "$sdk/packages/$name" ]]; then continue; fi
+  ln -sT "$sdk/packages/$name" "$path"
+done
+cd "$root"
+bun -e 'import {Client} from "@sep3676/client"; import {McpServer} from "@sep3676/server"; if (!Client.prototype.callToolValueWithSchema || !McpServer.prototype.registerTypedTool) throw new Error("Build the SDK with SEP-3676 support")'

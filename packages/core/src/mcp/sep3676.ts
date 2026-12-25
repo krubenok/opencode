@@ -1,67 +1,52 @@
+export * as Typed from "./sep3676.js"
+
 import { rememberResult } from "../codemode/typed-rows.ts"
 import type { CallToolResult, Tool } from "./client.js"
-import contract from "./sep3676-contract.cjs"
+import type { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
+import type { CallToolRequestOptions } from "@sep3676/client"
 
-const revision = "draft-sep-3676"
-const port = Number(process.env.OPENCODE_SEP3676_PORT ?? 8765)
-export const origin = `http://127.0.0.1:${port}`
-const endpoint = `${origin}/sep-3676`
+export const revision = "draft-sep-3676"
+export const origin = `http://127.0.0.1:${Number(process.env.OPENCODE_SEP3676_PORT ?? 8765)}`
 
-function limit(name: string) {
+export function limit(name: string) {
   const raw = process.env["OPENCODE_SEP3676_MAX_" + name]
   return raw === undefined ? undefined : Number(raw)
 }
 
-const validationLimits = () => ({
+export const validationLimits = () => ({
   maxDepth: limit("DEPTH"),
   maxSchemaNodes: limit("SCHEMA_NODES"),
   maxSchemaChars: limit("SCHEMA_CHARS"),
   maxResultNodes: limit("RESULT_NODES"),
   maxResultChars: limit("RESULT_CHARS"),
+  maxMediaBytes: limit("MEDIA_BYTES"),
 })
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-
-// Only the isolated benchmark gateway uses this experimental wire profile.
-async function rpc(method: string, params: Record<string, unknown>, signal: AbortSignal) {
-  const id = crypto.randomUUID()
-  const res = await fetch(endpoint, {
-    method: "POST",
-    signal,
-    redirect: "error",
-    headers: { "Content-Type": "application/json", "MCP-Protocol-Version": revision },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id,
-      method,
-      params: { ...params, _meta: { "io.modelcontextprotocol/protocolVersion": revision } },
-    }),
-  })
-  if (!res.ok) throw new Error("Toolathlon HTTP error " + res.status)
-  const body = await contract.readJsonResponse(res, limit("RESPONSE_BYTES"))
-  if (!isObject(body) || body.id !== id || body.jsonrpc !== "2.0") throw new Error("Invalid Toolathlon response")
-  if (body.error || !isObject(body.result) || body.result.resultType !== "complete")
-    throw new Error("Toolathlon protocol error " + (isObject(body.error) ? body.error.code : "invalid response"))
-  return body.result
+// Only the loopback benchmark loads a second SDK. Both arms use its real
+// transport, negotiation and client. The releases have private class fields,
+// so keep the constructor compatibility assertion at this single boundary.
+export async function driver() {
+  const sdk = await import("@sep3676/client")
+  return sdk as unknown as {
+    Client: typeof Client
+    StreamableHTTPClientTransport: typeof StreamableHTTPClientTransport
+  }
 }
 
-export async function list(signal: AbortSignal): Promise<{ tools: Tool[] }> {
-  const server = await rpc("server/discover", {}, signal)
-  if (!Array.isArray(server.supportedVersions) || !server.supportedVersions.includes(revision))
-    throw new Error("Missing experimental revision")
-  const listing = await rpc("tools/list", {}, signal)
-  if (listing.nextCursor || !Array.isArray(listing.tools)) throw new Error("Expected a single-page tool catalog")
-  const tools = listing.tools.map((t: unknown) => contract.discoveryTool.parse(t))
-  for (const tool of tools) contract.prepareResult(tool.outputSchema!, validationLimits())
-  return { tools }
-}
-
-export async function call(tool: Tool | undefined, args: unknown, signal: AbortSignal): Promise<CallToolResult> {
-  if (!tool?.outputSchema) throw new Error("Missing advertised result schema")
-  const wire = await rpc("tools/call", { name: tool.name, arguments: args }, signal)
+export async function call(
+  client: unknown,
+  tool: Tool | undefined,
+  args: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<CallToolResult> {
+  const { Client, ToolError } = await import("@sep3676/client")
+  if (!(client instanceof Client) || !tool?.outputSchema)
+    throw new Error("Missing typed client or advertised result schema")
   try {
-    const { result, resultSchema } = contract.readResult(tool.outputSchema, wire, validationLimits())
+    const { result, resultSchema } = await client.callToolValueWithSchema(
+      { name: tool.name, arguments: args },
+      { signal, toolDefinition: tool as CallToolRequestOptions["toolDefinition"] },
+    )
     rememberResult(result, resultSchema)
     let text: string | undefined
     return {
@@ -75,7 +60,7 @@ export async function call(tool: Tool | undefined, args: unknown, signal: AbortS
       blocks: [],
     }
   } catch (error) {
-    if (!(error instanceof contract.ToolError)) throw error
+    if (!(error instanceof ToolError)) throw error
     return { isError: true, content: [{ type: "text", text: error.message }], blocks: [] }
   }
 }
