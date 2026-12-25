@@ -245,6 +245,7 @@ export const decodeSkills = (entries: ReadonlyArray<unknown>): ReadonlyArray<Ski
 
 /** A listed tool, keeping the server's fields except `icons`, each only when it has the right type. */
 export interface Tool {
+  readonly typedResult?: boolean
   readonly name: string
   readonly title?: string
   readonly description?: string
@@ -265,6 +266,7 @@ export type CallToolContent =
   | { readonly type: "media"; readonly data: string; readonly mimeType: string; readonly uri?: string }
 
 export interface CallToolResult {
+  readonly resultSchema?: Record<string, unknown>
   readonly isError: boolean
   readonly structured?: unknown
   readonly content: ReadonlyArray<CallToolContent>
@@ -1046,7 +1048,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       // relisted an expired list before a call either.
       tools: () =>
         advertised("tools")
-          ? read("list MCP tools", (signal) =>
+          ? read<{ tools: readonly unknown[] }>("list MCP tools", (signal) =>
               typed
                 ? Typed.list(AbortSignal.any([signal, AbortSignal.timeout(catalog.timeout)]))
                 : client.listTools(undefined, { ...catalog, cacheMode: "bypass", signal }),
@@ -1079,6 +1081,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
                       title: typeof tool.title === "string" ? tool.title : undefined,
                       description: typeof tool.description === "string" ? tool.description : undefined,
                       inputSchema: { ...schema, ...rest },
+                      ...(typed && { typedResult: true }),
                       outputSchema: isRecord(tool.outputSchema) ? tool.outputSchema : undefined,
                       annotations: isRecord(tool.annotations) ? tool.annotations : undefined,
                       execution: isRecord(tool.execution) ? tool.execution : undefined,

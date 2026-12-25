@@ -80,6 +80,7 @@ export interface Options<
   readonly codemode?:
     | boolean
     | {
+        readonly runtimeSchema?: boolean
         readonly pinned?: boolean
         readonly description?: string
         readonly input?: CMInput
@@ -139,6 +140,7 @@ export const Content = Schema.Union([TextContent, FileContent])
 export type Content = Schema.Schema.Type<typeof Content>
 
 export interface Result<Output extends ValueSchema<any> | undefined = ValueSchema<any> | undefined> {
+  readonly resultSchema?: Record<string, unknown>
   readonly output?: OutputValue<Output>
   readonly content?: string | ReadonlyArray<Content>
   readonly metadata?: Metadata

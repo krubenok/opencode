@@ -1128,3 +1128,58 @@ describe("non-identifier tool paths", () => {
     expect(value.items[0]?.signature).toContain('tools.context7["resolve-library-id"]({')
   })
 })
+
+test("typed declarations and opt-in schema access keep the host option out of tool inputs", async () => {
+  const inputs: unknown[] = []
+  const lookup = Tool.make({
+    description: "lookup",
+    runtimeSchema: true,
+    input: { type: "object" },
+    output: {
+      $defs: { row: { type: "object", properties: { id: { type: "integer" } }, required: ["id"] } },
+      oneOf: [{ type: "array", items: { $ref: "#/$defs/row" } }, { type: "null" }],
+    },
+    execute: (input, ctx) => {
+      inputs.push(input)
+      return Effect.succeed(ctx.withSchema ? { result: null, resultSchema: { type: "null" } } : null)
+    },
+  })
+  const runtime = CodeMode.make({ tools: { lookup } })
+  expect(runtime.catalog[0]?.signature).toContain("Promise<Array<{ id: number }> | null>")
+  const result = await Effect.runPromise(
+    runtime.execute("return [await tools.lookup({}), await tools.lookup({}, {withSchema:true})]"),
+  )
+  expect(result.ok ? result.value : result.error).toEqual([null, { result: null, resultSchema: { type: "null" } }])
+  expect(inputs).toEqual([{}, {}])
+  expect((await Effect.runPromise(runtime.execute("return await tools.lookup({}, {withSchema:false})"))).ok).toBe(false)
+})
+
+test("compiled declarations resolve same-document absolute references without loading remote types", () => {
+  const schema = { $id: "urn:example:customer", $defs: { id: { type: "integer" } } }
+  expect(jsonSchemaToTypeScript({ ...schema, $ref: "urn:example:customer#/$defs/id" })).toBe("number")
+  expect(jsonSchemaToTypeScript({ ...schema, $ref: "urn:example:other#/$defs/id" })).toBe("unknown")
+})
+
+test("a schema saved with its value survives later calls and separate REPL cells", async () => {
+  let n = 0
+  const session = CodeMode.make({
+    tools: {
+      next: Tool.make({
+        description: "Changing result",
+        input: { type: "object" },
+        output: {},
+        runtimeSchema: true,
+        execute: (_, ctx) => {
+          const result = n++ === 0 ? "[]" : 42
+          return Effect.succeed(ctx.withSchema ? { result, resultSchema: { type: typeof result } } : result)
+        },
+      }),
+    },
+  }).experimental.session()
+  expect(await Effect.runPromise(session.eval("const saved=await tools.next({}, {withSchema:true})"))).toMatchObject({
+    ok: true,
+  })
+  expect(
+    await Effect.runPromise(session.eval("[await tools.next({}),saved.result,saved.resultSchema.type]")),
+  ).toMatchObject({ ok: true, value: [42, "[]", "string"] })
+})

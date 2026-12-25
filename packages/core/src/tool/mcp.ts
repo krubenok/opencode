@@ -93,9 +93,15 @@ export const layer = Layer.effect(
                   codemode:
                     tool.codemode === false
                       ? false
-                      : tool.annotations?.readOnlyHint === true || tool.annotations?.idempotentHint === true
-                        ? { idempotent: true }
-                        : true,
+                      : tool.typedResult
+                        ? {
+                            runtimeSchema: true,
+                            idempotent:
+                              tool.annotations?.readOnlyHint === true || tool.annotations?.idempotentHint === true,
+                          }
+                        : tool.annotations?.readOnlyHint === true || tool.annotations?.idempotentHint === true
+                          ? { idempotent: true }
+                          : true,
                 },
                 description: tool.description ?? "",
                 input: tool.inputSchema as JsonSchema.JsonSchema,
@@ -134,6 +140,9 @@ export const layer = Layer.effect(
                           : text || "MCP tool returned an error"
                       return yield* new ToolFailure({ message })
                     }
+                    // Native calls need no display copy. Direct calls and app views still get text.
+                    if (context.codemode && !view && result.resultSchema !== undefined)
+                      return { output: result.structured, resultSchema: result.resultSchema }
                     const content = yield* Effect.forEach(result.content, (part) => toContent(part, toolOutput))
                     const text = content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")
                     const output = () => {
@@ -146,6 +155,7 @@ export const layer = Layer.effect(
                     }
                     return {
                       output: output(),
+                      ...(result.resultSchema && { resultSchema: result.resultSchema }),
                       ...(content.length === 0 ? {} : { content }),
                       // The app reads its view and calls the server back by these; the model never sees metadata.
                       ...(view

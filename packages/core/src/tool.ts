@@ -295,10 +295,18 @@ const layer = Layer.effect(
         },
       }
       yield* hooks.trigger("tool", "execute.after", afterEvent)
-      const afterContent = yield* normalizeImages(normalizeContent(afterEvent.result.content, afterEvent.result.output))
+      const resultSchema =
+        context.codemode && afterEvent.result.output === execution.success.output
+          ? execution.success.resultSchema
+          : undefined
+      const afterContent =
+        resultSchema && afterEvent.result.content === execution.success.content && !execution.success.content.length
+          ? []
+          : yield* normalizeImages(normalizeContent(afterEvent.result.content, afterEvent.result.output))
       return {
         ...(afterEvent.result.output === undefined ? {} : { output: afterEvent.result.output }),
         content: afterContent,
+        ...(resultSchema && { resultSchema }),
         ...(afterEvent.result.metadata === undefined ? {} : { metadata: afterEvent.result.metadata }),
       }
     })

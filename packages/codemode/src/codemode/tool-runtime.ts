@@ -188,11 +188,16 @@ const describeTool = <R>(visible: VisibleTool<R>): ToolDescription => {
     get signature() {
       // Search ranks paths and descriptions first; only returned matches need their schemas rendered.
       // Joining the final fragments avoids retaining the rendering's intermediate string ropes in JSC.
-      return (signature ??= [
+      if (signature !== undefined) return signature
+      const typed = visible.tool.runtimeSchema
+      const output = outputTypeScript(visible.tool, !typed)
+      const dynamic = typed && (output === "unknown" || output.includes(" | "))
+      return (signature = [
         toolExpression(visible.path),
         stringParameter(visible.tool)?.signature ??
           (isEmptyInput(visible.tool) ? "()" : `(${inputTypeScript(visible.tool, true)})`),
-        `: Promise<${outputTypeScript(visible.tool, true)}>`,
+        `: Promise<${output}>`,
+        dynamic ? " /* second arg {withSchema:true} returns {result,resultSchema} */" : "",
       ].join(""))
     },
   }
@@ -856,9 +861,19 @@ export const globals = <R>(
         const key = call.key
         // An idempotent call the run admitted before a suspend is the same call running again.
         const again = idempotent && indexCalls(state.calls).keys.has(key)
+        // Host-only option. Neither the MCP arguments nor the schema for ordinary calls changes.
+        const option = args[1]
+        const withSchema =
+          tool.runtimeSchema === true &&
+          args.length === 2 &&
+          typeof option === "object" &&
+          option !== null &&
+          Object.keys(option).length === 1 &&
+          "withSchema" in option &&
+          option.withSchema === true
         let input: unknown
         try {
-          input = decode(name, tool, args)
+          input = decode(name, tool, withSchema ? args.slice(0, 1) : args)
           admit(name, key, idempotent)
         } catch (error) {
           return Effect.fail(error)
@@ -868,7 +883,11 @@ export const globals = <R>(
           beforeOnce(runState, key, hooks["tool.before"]),
           hooks["tool.after"],
           Effect.flatMap(
-            failure(Effect.suspend(() => run(input, { key, again, suspending: call.suspending, idempotent }))),
+            failure(
+              Effect.suspend(() =>
+                run(input, { key, again, suspending: call.suspending, idempotent, ...(withSchema && { withSchema }) }),
+              ),
+            ),
             (raw) => output(name, tool, raw),
           ),
           call.suspending,

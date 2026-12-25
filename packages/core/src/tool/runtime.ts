@@ -80,7 +80,8 @@ export const settle = (tool: Tool.Info<any, any>, result: Tool.Result, codemode 
     const output = yield* encodeOutput(outputSchema, result.output)
     return {
       output,
-      content: normalizeContent(result.content, output),
+      ...(result.resultSchema && { resultSchema: result.resultSchema }),
+      content: codemode && result.resultSchema && !result.content ? [] : normalizeContent(result.content, output),
       ...(result.metadata === undefined ? {} : { metadata: result.metadata }),
     }
   })

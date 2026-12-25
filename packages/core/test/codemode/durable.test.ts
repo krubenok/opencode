@@ -196,3 +196,27 @@ describe("inventoryTools", () => {
     expect("_tag" in write.execute).toBe(false)
   })
 })
+
+test("typed calls can request the validated runtime schema without changing arguments", async () => {
+  const info = { ...registration("lookup", { codemode: { runtimeSchema: true } }), output: {} }
+  const received: unknown[] = []
+  const result = await Effect.runPromise(
+    CodeModeTool.check(
+      { tools: new Map([[info.name, info]]) },
+      {
+        code: "return await tools.lookup({value: 1}, {withSchema: true})",
+        mode: CodeModeTool.plain,
+        bindings: {},
+        limits: {},
+        context,
+        permission: allowAll,
+      },
+      (_, __, args) => {
+        received.push(args)
+        return Effect.succeed({ output: "[]", resultSchema: { type: "string" } })
+      },
+    ),
+  )
+  expect(result).toMatchObject({ ok: true, value: { result: "[]", resultSchema: { type: "string" } } })
+  expect(received).toEqual([{ value: 1 }])
+})

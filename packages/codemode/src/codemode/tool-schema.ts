@@ -41,6 +41,7 @@ const intersection = (members: ReadonlyArray<string>): string => {
 const MAX_RENDER_DEPTH = 8
 
 type RenderContext = {
+  readonly rootId?: string
   readonly definitions: Readonly<Record<string, JsonSchema>>
   readonly pretty: boolean
 }
@@ -156,7 +157,9 @@ const renderSchema = (
       ? ctx
       : { ...ctx, definitions: { ...ctx.definitions, ...(schema.definitions ?? {}), ...(schema.$defs ?? {}) } }
   if (schema.$ref) {
-    const name = definitionName(schema.$ref)
+    const ref =
+      ctx.rootId && schema.$ref.startsWith(ctx.rootId + "#") ? schema.$ref.slice(ctx.rootId.length) : schema.$ref
+    const name = definitionName(ref)
     if (!name || !nested.definitions[name] || seen.has(name)) return "unknown"
     return intersection([
       renderSchema(nested.definitions[name], nested, depth, new Set([...seen, name])),
@@ -244,7 +247,7 @@ export const toTypeScript = (schema: Schema.Top, decoded = false, pretty = false
 
 export const jsonSchemaToTypeScript = (schema: JsonSchema, pretty = false): string => {
   try {
-    return renderSchema(schema, { definitions: {}, pretty })
+    return renderSchema(schema, { definitions: {}, pretty, rootId: schema.$id })
   } catch {
     return "unknown"
   }

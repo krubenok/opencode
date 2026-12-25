@@ -837,7 +837,7 @@ export const create = (options: {
                     const entry = { ...items[row], metadata }
                     items[row] = args === undefined ? entry : { ...entry, input: args }
                   })
-                return resultValue(executed)
+                return yield* programValue(executed, callContext)
               }),
             durable:
               phases === undefined
@@ -1343,7 +1343,8 @@ export const check = (
     .pipe(
       (program) => (warmed ? program : Effect.andThen(warmup, program)),
       Effect.provideService(Run, {
-        executeTool: (name, tool, input) => executeTool(name, tool, input).pipe(Effect.map(resultValue)),
+        executeTool: (name, tool, input, call) =>
+          executeTool(name, tool, input).pipe(Effect.flatMap((result) => programValue(result, call))),
         durable: phases,
         hooks: {},
         offers: () => false,
@@ -1382,6 +1383,7 @@ function adaptTool(inventory: Inventory, name: string, registration: Info): Tool
     freeform: registration.freeform !== undefined,
     // JSON Schema, which Code Mode renders but does not check: Core has validated the result of the tool that ran,
     // and a plugin may have renamed the call to a tool with another output.
+    runtimeSchema: codemodeOverrides(registration)?.runtimeSchema,
     output: child.outputSchema ?? { type: ["string", "null"] },
     // Durable work keeps running across a suspend and reconnects through its JSON data. An idempotent call may be
     // interrupted at a suspend and run again on resume with the same key.
@@ -1412,6 +1414,14 @@ function resultContent(executed: Result) {
   return typeof executed.content === "string"
     ? [{ type: "text" as const, text: executed.content }]
     : (executed.content ?? [])
+}
+
+// The opt-in pair is plain JSON. REPL snapshots preserve it, including nulls and strings.
+// The schema describes the original call, never a transformed or subsequently reassigned value.
+function programValue(executed: Result, call: Tool.ToolContext) {
+  if (!call.withSchema) return Effect.succeed(resultValue(executed))
+  if (!executed.resultSchema) return Effect.fail(new globalThis.Error("Missing runtime result schema"))
+  return Effect.succeed({ result: resultValue(executed), resultSchema: executed.resultSchema })
 }
 
 function resultValue(executed: Result) {

@@ -33,6 +33,7 @@ export type JsonSchema = {
   readonly minItems?: number
   readonly maxItems?: number
   readonly uniqueItems?: boolean
+  readonly $id?: string
   readonly $ref?: string
   readonly $defs?: Readonly<Record<string, JsonSchema>>
   readonly definitions?: Readonly<Record<string, JsonSchema>>
@@ -43,6 +44,7 @@ export type SchemaType = Schema.Decoder<unknown> | JsonSchema
 
 /** Context passed to a tool call: its stable idempotency key (`<runId>:<callId>`). */
 export type ToolContext = {
+  readonly withSchema?: boolean
   readonly key: string
   /** This call already ran before a suspend and is running again; a host can reuse what the first run produced. */
   readonly again?: boolean
@@ -116,6 +118,7 @@ export type Tool<R = never> = {
   readonly description: string
   readonly input: SchemaType
   readonly freeform?: boolean
+  readonly runtimeSchema?: boolean
   readonly output: SchemaType | undefined
   readonly execute: ExecuteFn<unknown, unknown, R> | Idempotent<unknown, unknown, R> | Durable<unknown, unknown, R>
 }
@@ -133,6 +136,7 @@ export type Options<I extends SchemaType, O extends SchemaType | undefined, R = 
    * The object form still works, and the executor receives the object either way.
    */
   readonly freeform?: boolean
+  readonly runtimeSchema?: boolean
   readonly output?: O
   readonly execute:
     | ExecuteFn<InputType<I>, ResultType<O>, R>
@@ -187,6 +191,7 @@ export const make = <I extends SchemaType, const O extends SchemaType | undefine
   description: options.description,
   input: options.input,
   ...(options.freeform && { freeform: true }),
+  ...(options.runtimeSchema && { runtimeSchema: true }),
   output: options.output,
   execute: options.execute as Tool<R>["execute"],
 })
