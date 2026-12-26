@@ -14,4 +14,12 @@ The preparation script builds the SDK and links its public client and server pac
 
 For live inference use `./script/sep3676/copilot.sh login` in a private profile outside the checkout. The benchmark runner supplies the loopback address, selected protocol, permissions and Code Mode flags. Keep raw traces, databases and credentials private.
 
+## Optional discovery guidance
+
+The [inference cost experiment](https://github.com/krubenok/harbor/tree/sep/3676-toolathlon/induction/sep3676/optimization) sets `OPENCODE_SEP3676_GUIDANCE=types` to add one short Code Mode instruction. It asks the model to display the callable TypeScript signatures from `search` and to check a small projection of real data before filtering or acting. Leave this setting unset for the original prompt.
+
+The instruction is advisory. Programs still receive complete values and can request tool and argument descriptions through `search`. The SDK validates the same schemas either way. The released control in this experiment also advertises output schemas and returns structured values, so it can use identical guidance. A host should first check whether a server offers that contract before applying the hint to older tools.
+
+The [pilot build](https://github.com/krubenok/opencode/commit/f688d59ea4eae0a4dc449a6908f4092900c928db) also tested loading all signatures up front. We removed that option after it reduced completions.
+
 The [original adapter](https://github.com/krubenok/opencode/tree/818a73471664b3724f550ca3d6cee4e5941e6262/script/sep3676) remains pinned for the older Toolathlon and PTC-Bench runs. That adapter used a different gateway and a bundled validator.
