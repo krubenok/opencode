@@ -18,6 +18,11 @@ export function render(catalog: CodeModeCatalog.Catalog) {
           "Typed MCP tools return native values. Filter, project or aggregate large results inside execute. Return only the fields or small sample needed for your next step. Search for specific tools instead of returning entire catalogs.",
         ]
       : []),
+    ...(process.env.OPENCODE_SEP3676_GUIDANCE === "types"
+      ? [
+          "Use typed MCP values directly. For discovery, show only signatures via `(await search(...)).items.map(t => t.signature)`. Check assumptions on a small projection before filtering or acting.",
+        ]
+      : []),
     ...section("## Tools\n", text(catalog.blocks.filter(standalone))),
     ...section(
       "## Namespaces\n\nA namespace is not a tool. Call `search({ namespace })` to find its tools.",
