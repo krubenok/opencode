@@ -23,7 +23,7 @@ export function render(catalog: CodeModeCatalog.Catalog) {
     ...(process.env.OPENCODE_SEP3676_GUIDANCE === "types" &&
     (process.env.OPENCODE_SEP3676 === "1" || process.env.OPENCODE_TOOLATHLON === "1")
       ? [
-          "Use typed MCP values directly. For discovery, show only signatures via `(await search(...)).items.map(t => t.signature)`. Check assumptions on a small projection before filtering or acting.",
+          "Use typed MCP values directly. For `r = await search(...)`, show `({signatures: r.items.map(t => t.signature), next: r.next})`. Follow `next` for missing tools. Read descriptions when signatures are ambiguous. Check a small sample before filtering or acting.",
         ]
       : []),
     ...section("## Tools\n", text(catalog.blocks.filter(standalone))),
