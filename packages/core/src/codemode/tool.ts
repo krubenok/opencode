@@ -3,7 +3,7 @@ export * as CodeModeTool from "./tool.js"
 import { typedRows } from "./typed-rows.js"
 import { isDeepStrictEqual } from "node:util"
 import { ToolFailure, type ToolDefinition } from "@opencode/ai/effect"
-import { CodeMode, jsonSchemaToTypeScript, Namespace, Tool, toolExpression } from "@opencode/codemode"
+import { CodeMode, Namespace, Tool } from "@opencode/codemode"
 import type {
   Content,
   Context as ToolContext,
@@ -1222,33 +1222,7 @@ const codemodeOverrides = (tool: Info) => {
 const isPinned = (registration: Info) =>
   (codemodeOverrides(registration)?.pinned ?? registration.options?.pinned) === true
 
-// Pin a small, explicitly selected MCP namespace as callable types. Keep full docs in search.
-// The benchmark can apply the same view to its structured-output control.
-function typedStubs(inventory: Inventory) {
-  const namespace = process.env.OPENCODE_SEP3676_STUBS
-  if (!namespace) return
-  const stubs = new Map<string, string>()
-  let remaining = 12_288
-  for (const [name, tool] of inventory.tools) {
-    if (tool.options?.namespace !== namespace || tool.freeform) continue
-    const options = codemodeOverrides(tool)
-    if (!options?.runtimeSchema && process.env.OPENCODE_TOOLATHLON !== "1") continue
-    if ((options?.pinned ?? tool.options.pinned) !== undefined) continue
-    const child = (options === undefined ? inventory.definitions?.get(name) : undefined) ?? definition(tool, true)
-    if (!child.outputSchema) continue
-    const path = qualifiedName(tool)
-    const input = jsonSchemaToTypeScript(child.inputSchema)
-    const output = jsonSchemaToTypeScript(child.outputSchema)
-    const stub = `${toolExpression(path)}(${input === "{}" ? "" : input}): Promise<${output}>`
-    remaining -= stub.length + 5
-    if (remaining < 0) return
-    stubs.set(path, stub)
-  }
-  return stubs
-}
-
 export const catalog = (inventory: Inventory) => {
-  const stubs = typedStubs(inventory)
   const pinned = new Set(Array.from(inventory.tools.values()).filter(isPinned).map(qualifiedName))
   const registered = new Map(Array.from(inventory.tools.values(), (tool, index) => [qualifiedName(tool), index]))
   const root: CatalogNode = { children: new Map() }
@@ -1257,12 +1231,12 @@ export const catalog = (inventory: Inventory) => {
     getNode(root, tool.path).tool = {
       type: "tool",
       name: tool.path.split(".").at(-1) ?? tool.path,
-      description: stubs?.has(tool.path) ? "" : tool.description,
+      description: tool.description,
       // Rendered only for the tools the catalog shows.
       get signature() {
-        return stubs?.get(tool.path) ?? tool.signature
+        return tool.signature
       },
-      pinned: stubs?.has(tool.path) || pinned.has(tool.path),
+      pinned: pinned.has(tool.path),
       order: registered.get(tool.path) ?? registered.size,
     }
   return {

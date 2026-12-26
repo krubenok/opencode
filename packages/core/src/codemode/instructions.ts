@@ -18,7 +18,10 @@ export function render(catalog: CodeModeCatalog.Catalog) {
           "Typed MCP tools return native values. Filter, project or aggregate large results inside execute. Return only the fields or small sample needed for your next step. Search for specific tools instead of returning entire catalogs.",
         ]
       : []),
-    ...(process.env.OPENCODE_SEP3676_GUIDANCE === "types"
+    // Only opt in when Code Mode has native values. The paired benchmark also
+    // supplies structured results and full output schemas on its released arm.
+    ...(process.env.OPENCODE_SEP3676_GUIDANCE === "types" &&
+    (process.env.OPENCODE_SEP3676 === "1" || process.env.OPENCODE_TOOLATHLON === "1")
       ? [
           "Use typed MCP values directly. For discovery, show only signatures via `(await search(...)).items.map(t => t.signature)`. Check assumptions on a small projection before filtering or acting.",
         ]
